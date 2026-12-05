@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import urllib.request
 from datetime import datetime
 from pathlib import Path
@@ -73,6 +74,61 @@ def select_autocomplete(page, input_selector: str, value: str, exact_match: bool
             return True
 
     return False
+
+
+def extract_status_box(page, fallback_time: str):
+    raw = ""
+    candidates = [
+        "#showCurOutage.active",
+        "#showCurOutage",
+        ".m-attention.active",
+        "div:has-text('Дата оновлення інформації')",
+    ]
+    for sel in candidates:
+        loc = page.locator(sel)
+        for i in range(min(loc.count(), 10)):
+            el = loc.nth(i)
+            try:
+                if not el.is_visible():
+                    continue
+                txt = (el.inner_text() or "").strip()
+                if txt and ("Дата оновлення інформації" in txt or "відсутня електроенергія" in txt or "відсутнє світло" in txt):
+                    if len(txt) < 1200:
+                        raw = txt
+                        break
+            except Exception:
+                continue
+        if raw:
+            break
+
+    if not raw:
+        return "Статус недоступен", fallback_time
+
+    status_updated = fallback_time
+    lines = []
+    for line in raw.splitlines():
+        clean = line.strip()
+        if not clean:
+            continue
+        m = re.search(r"Дата оновлення інформації\s*[—–-]\s*(.+)", clean)
+        if m:
+            status_updated = m.group(1).strip()
+            continue
+        lines.append(clean)
+
+    html_text = "<br>".join(lines) if lines else raw
+    return html_text, status_updated
+
+
+def clean_date_label(raw: str) -> str:
+    txt = (raw or "").strip()
+    txt = re.sub(r"^(на\s+сьогодні|на\s+завтра)\s*", "", txt, flags=re.IGNORECASE)
+    return txt.strip()
+
+
+def clean_schedule_updated(raw: str, fallback: str) -> str:
+    m = re.search(r"\d{2}\.\d{2}\.\d{4}\s+\d{2}:\d{2}", raw or "")
+    return m.group(0) if m else fallback
 
 
 def format_intervals(slots):
@@ -162,14 +218,15 @@ def main():
                     continue
 
                 page.wait_for_timeout(1500)
-                status_el = page.locator("#showCurOutage, .m-attention").first
-                status_text = status_el.inner_text().strip() if status_el.count() else ""
+                status_text, status_updated = extract_status_box(page, kyiv_now)
+
                 upd_el = page.locator(".discon-fact-info-text, .update").first
-                sched_upd = upd_el.inner_text().strip() if upd_el.count() else kyiv_now
+                raw_upd = upd_el.inner_text().strip() if upd_el.count() else ""
+                sched_upd = clean_schedule_updated(raw_upd, kyiv_now)
 
                 tabs = page.locator(".dates .date")
-                today_date = tabs.nth(0).inner_text().strip() if tabs.count() > 0 else ""
-                tomorrow_date = tabs.nth(1).inner_text().strip() if tabs.count() > 1 else ""
+                today_date = clean_date_label(tabs.nth(0).inner_text()) if tabs.count() > 0 else ""
+                tomorrow_date = clean_date_label(tabs.nth(1).inner_text()) if tabs.count() > 1 else ""
 
                 if tabs.count() > 0:
                     tabs.nth(0).click()
@@ -187,13 +244,13 @@ def main():
                     page.wait_for_timeout(500)
                     tomorrow_slots = parse_table(page)
 
-                print(f"  -> Parsed OK: today={format_intervals(today_slots)}")
+                print(f"  -> Parsed OK: today={format_intervals(today_slots)} | status={status_updated}")
                 result["addresses"][addr["id"]] = {
                     "label": addr["label"],
                     "full_address": f"{addr['city']}, {addr['street']}, {addr['house']}",
                     "not_in_shutdowns": False,
                     "status_text": status_text,
-                    "status_updated": kyiv_now,
+                    "status_updated": status_updated,
                     "schedule_updated": sched_upd,
                     "today_date": today_date,
                     "tomorrow_date": tomorrow_date,
