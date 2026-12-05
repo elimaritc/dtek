@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 import json
 import os
 import re
@@ -88,42 +89,43 @@ def select_autocomplete(page, input_selector: str, value: str, exact_match: bool
 
 
 def extract_status_box(page, fallback_time: str):
-    raw = ""
-    candidates = [
-        "#showCurOutage.active",
-        "#showCurOutage",
-        ".m-attention.active",
-        "div:has-text('Р”Р°С‚Р° РѕРЅРѕРІР»РµРЅРЅСЏ С–РЅС„РѕСЂРјР°С†С–С—')",
-    ]
-    for sel in candidates:
-        loc = page.locator(sel)
-        for i in range(min(loc.count(), 10)):
-            el = loc.nth(i)
-            try:
-                if not el.is_visible():
-                    continue
-                txt = (el.inner_text() or "").strip()
-                if txt and ("Р”Р°С‚Р° РѕРЅРѕРІР»РµРЅРЅСЏ С–РЅС„РѕСЂРјР°С†С–С—" in txt or "РІС–РґСЃСѓС‚РЅСЏ РµР»РµРєС‚СЂРѕРµРЅРµСЂРіС–СЏ" in txt or "РІС–РґСЃСѓС‚РЅС” СЃРІС–С‚Р»Рѕ" in txt):
-                    if len(txt) < 1200:
-                        raw = txt
-                        break
-            except Exception:
-                continue
-        if raw:
-            break
+    raw = page.evaluate("""() => {
+      const visible = (el) => {
+        if (!el) return false;
+        const st = window.getComputedStyle(el);
+        return st.display !== 'none' && st.visibility !== 'hidden' && el.offsetHeight > 0;
+      };
+      const direct = document.querySelector('#showCurOutage');
+      if (direct && visible(direct)) {
+        const t = (direct.innerText || '').trim();
+        if (t.length > 15) return t;
+      }
+      const reTime = /\\d{2}:\\d{2}\\s+\\d{2}\\.\\d{2}\\.\\d{4}/;
+      const all = Array.from(document.querySelectorAll('div, p, section'));
+      let best = '';
+      for (const el of all) {
+        if (!visible(el)) continue;
+        const t = (el.innerText || '').trim();
+        if (!t || t.length > 900 || t.length < 30) continue;
+        if (reTime.test(t)) {
+          if (!best || t.length < best.length) best = t;
+        }
+      }
+      return best;
+    }""") or ""
 
+    raw = raw.strip()
     if not raw:
-        return "РЎС‚Р°С‚СѓСЃ РЅРµРґРѕСЃС‚СѓРїРµРЅ", fallback_time
+        return "", fallback_time
 
     status_updated = fallback_time
     lines = []
-    for line in raw.splitlines():
-        clean = line.strip()
-        if not clean:
-            continue
-        m = re.search(r"Р”Р°С‚Р° РѕРЅРѕРІР»РµРЅРЅСЏ С–РЅС„РѕСЂРјР°С†С–С—\s*[вЂ”вЂ“-]\s*(.+)", clean)
-        if m:
-            status_updated = m.group(1).strip()
+    time_re = re.compile(r"\d{2}:\d{2}\s+\d{2}\.\d{2}\.\d{4}")
+    raw_lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+    for idx, clean in enumerate(raw_lines):
+        m = time_re.search(clean)
+        if m and idx == len(raw_lines) - 1:
+            status_updated = m.group(0)
             continue
         lines.append(clean)
 
@@ -132,9 +134,8 @@ def extract_status_box(page, fallback_time: str):
 
 
 def clean_date_label(raw: str) -> str:
-    txt = (raw or "").strip()
-    txt = re.sub(r"^(РЅР°\s+СЃСЊРѕРіРѕРґРЅС–|РЅР°\s+Р·Р°РІС‚СЂР°)\s*", "", txt, flags=re.IGNORECASE)
-    return txt.strip()
+    m = re.search(r"\d{2}\.\d{2}\.\d{2,4}", raw or "")
+    return m.group(0) if m else (raw or "").strip()
 
 
 def clean_schedule_updated(raw: str, fallback: str) -> str:
@@ -152,9 +153,9 @@ def format_intervals(slots):
         if i < 48 and halfs[i] == 1 and start is None:
             start = i
         if (i == 48 or halfs[i] == 0) and start is not None:
-            res.append(f"{fmt(start)}вЂ“{fmt(i)}")
+            res.append(f"{fmt(start)}-{fmt(i)}")
             start = None
-    return ", ".join(res) if res else "РѕС‚РєР»СЋС‡РµРЅРёР№ РЅРµС‚"
+    return ", ".join(res) if res else "none"
 
 
 def maybe_notify_telegram(new_data, old_data):
@@ -162,19 +163,15 @@ def maybe_notify_telegram(new_data, old_data):
     chat_id = os.getenv("TELEGRAM_CHAT_ID")
     if not token or not chat_id:
         return
-    lines = [f"РћР±РЅРѕРІР»РµРЅРёРµ РіСЂР°С„РёРєРѕРІ Р”РўР­Рљ ({new_data['generated_at']})"]
+    lines = [f"DTEK ({new_data['generated_at']})"]
     changed = False
     for k, item in new_data["addresses"].items():
         old_item = (old_data or {}).get("addresses", {}).get(k, {})
         if item.get("today") != old_item.get("today") or item.get("tomorrow") != old_item.get("tomorrow"):
             changed = True
-        if item.get("not_in_shutdowns"):
-            today_str = "РѕС‚РєР»СЋС‡РµРЅРёР№ РЅРµС‚ (Р°РґСЂРµСЃ РѕС‚СЃСѓС‚СЃС‚РІСѓРµС‚ РІ СЃРїРёСЃРєРµ РѕС‚РєР»СЋС‡РµРЅРёР№)"
-            tom_str = "РѕС‚РєР»СЋС‡РµРЅРёР№ РЅРµС‚"
-        else:
-            today_str = format_intervals(item["today"]) if item.get("today") else "РЅРµС‚ РґР°РЅРЅС‹С…"
-            tom_str = format_intervals(item["tomorrow"]) if item.get("tomorrow") else "РµС‰Рµ РЅРµС‚"
-        lines.append(f"\n{item['label']}\nРЎРµРіРѕРґРЅСЏ ({item['today_date']}): {today_str}\nР—Р°РІС‚СЂР° ({item['tomorrow_date']}): {tom_str}")
+        today_str = format_intervals(item["today"]) if item.get("today") else "-"
+        tom_str = format_intervals(item["tomorrow"]) if item.get("tomorrow") else "-"
+        lines.append(f"\n{item['label']}\n{item['today_date']}: {today_str}\n{item['tomorrow_date']}: {tom_str}")
     if not changed and old_data:
         return
     body = json.dumps({"chat_id": chat_id, "text": "\n".join(lines)}).encode("utf-8")
@@ -191,14 +188,14 @@ def make_no_outage_entry(addr, kyiv_now, today_date="", tomorrow_date=""):
         "label": addr["label"],
         "full_address": f"{addr['city']}, {addr['street']}, {addr['house']}",
         "not_in_shutdowns": True,
-        "status_text": "РђРґСЂРµСЃР° РІС–РґСЃСѓС‚РЅСЏ Сѓ СЃРїРёСЃРєСѓ РІС–РґРєР»СЋС‡РµРЅСЊ РЅР° СЃР°Р№С‚С– Р”РўР•Рљ вЂ” РЅР° РґР°РЅРёР№ РјРѕРјРµРЅС‚ РІС–РґРєР»СЋС‡РµРЅСЊ РЅРµРјР°С” (СЃРІС–С‚Р»Рѕ С”).",
+        "status_text": "",
         "status_updated": kyiv_now,
         "schedule_updated": kyiv_now,
         "today_date": today_date,
         "tomorrow_date": tomorrow_date,
         "today": ["on"] * 24,
         "tomorrow": None,
-        "tomorrow_note": "Р’С–РґРєР»СЋС‡РµРЅСЊ РЅРµ Р·Р°РїР»Р°РЅРѕРІР°РЅРѕ.",
+        "tomorrow_note": "",
     }
 
 
@@ -216,20 +213,20 @@ def main():
         for addr in addresses:
             aid = addr["id"]
             try:
-                print(f"Checking: {aid} ({addr['city']}, {addr['street']}, {addr['house']})")
+                print(f"Checking: {aid}")
                 page.goto(URL, wait_until="networkidle", timeout=60000)
                 page.wait_for_timeout(1200)
                 dismiss_modals(page)
 
                 ok_city = select_autocomplete(page, "#city", addr["city"], exact_match=False)
                 if not ok_city:
-                    print("  -> City load timeout, keeping previous data")
+                    print("  -> City timeout, keeping previous")
                     result["addresses"][aid] = old_addrs.get(aid) or make_no_outage_entry(addr, kyiv_now)
                     continue
 
                 ok_street = select_autocomplete(page, "#street", addr["street"], exact_match=False)
                 if not ok_street:
-                    print("  -> Street load timeout, keeping previous data")
+                    print("  -> Street timeout, keeping previous")
                     result["addresses"][aid] = old_addrs.get(aid) or make_no_outage_entry(addr, kyiv_now)
                     continue
 
@@ -266,7 +263,7 @@ def main():
                     page.wait_for_timeout(600)
                     tomorrow_slots = parse_table(page)
 
-                print(f"  -> Parsed OK: today={format_intervals(today_slots)} | status={status_updated}")
+                print(f"  -> OK: status_updated={status_updated}, status_len={len(status_text)}")
                 result["addresses"][aid] = {
                     "label": addr["label"],
                     "full_address": f"{addr['city']}, {addr['street']}, {addr['house']}",
@@ -278,10 +275,10 @@ def main():
                     "tomorrow_date": tomorrow_date,
                     "today": today_slots,
                     "tomorrow": tomorrow_slots,
-                    "tomorrow_note": "Р†РЅС„РѕСЂРјР°С†С–СЏ РІС–Рґ РќР•Рљ В«РЈРєСЂРµРЅРµСЂРіРѕВ» РїСЂРѕ РѕР±РјРµР¶РµРЅРЅСЏ РЅР° РЅР°СЃС‚СѓРїРЅРёР№ РґРµРЅСЊ С‰Рµ РЅРµ РЅР°РґС…РѕРґРёР»Р°.",
+                    "tomorrow_note": "",
                 }
             except Exception as exc:
-                print(f"  -> Error for {aid}: {exc}, keeping previous data")
+                print(f"  -> Error for {aid}: {exc}")
                 result["addresses"][aid] = old_addrs.get(aid) or make_no_outage_entry(addr, kyiv_now)
 
         browser.close()
