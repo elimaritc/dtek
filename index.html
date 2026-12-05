@@ -352,17 +352,44 @@
       return res.length ? res.join(' · ') : 'Отключений нет';
     }
 
-    function renderCountdown(item) {
+    function getCurrentShortDate() {
+      const d = new Date();
+      const dd = String(d.getDate()).padStart(2, '0');
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const yy = String(d.getFullYear()).slice(-2);
+      return dd + '.' + mm + '.' + yy;
+    }
+
+    function resolveItemDays(item) {
+      const curShort = getCurrentShortDate();
+      const tomShort = (item.tomorrow_date || '').replace(/(\d{2}\.\d{2})\.20(\d{2})/, '$1.$2');
+      if (tomShort && tomShort === curShort) {
+        return {
+          todayDate: item.tomorrow_date,
+          tomorrowDate: '',
+          todaySlots: item.tomorrow,
+          tomorrowSlots: null
+        };
+      }
+      return {
+        todayDate: item.today_date,
+        tomorrowDate: item.tomorrow_date,
+        todaySlots: item.today,
+        tomorrowSlots: item.tomorrow
+      };
+    }
+
+    function renderCountdown(days) {
       const box = document.getElementById('countdown-box');
-      if (!item || !item.today || item.today.length !== 24) {
+      if (!days || !days.todaySlots || days.todaySlots.length !== 24) {
         box.innerHTML = '';
         return;
       }
       const now = new Date();
       const nowMin = now.getHours() * 60 + now.getMinutes();
       const curIdx = Math.floor(nowMin / 30);
-      const halfsToday = toHalfs(item.today);
-      const halfsTom = (item.tomorrow && item.tomorrow.length === 24) ? toHalfs(item.tomorrow) : null;
+      const halfsToday = toHalfs(days.todaySlots);
+      const halfsTom = (days.tomorrowSlots && days.tomorrowSlots.length === 24) ? toHalfs(days.tomorrowSlots) : null;
       const allHalfs = halfsTom ? halfsToday.concat(halfsTom) : halfsToday;
 
       if (allHalfs[curIdx] === 1) {
@@ -488,12 +515,13 @@
       });
 
       const item = addrMap[activeAddr];
+      const days = resolveItemDays(item);
       document.getElementById('full-addr').textContent =
         item.full_address + ' · График обновлен: ' + (item.schedule_updated || '—');
 
-      renderCountdown(item);
+      renderCountdown(days);
 
-      const slots = activeDay === 'today' ? item.today : item.tomorrow;
+      const slots = activeDay === 'today' ? days.todaySlots : days.tomorrowSlots;
       const kpiRow = document.getElementById('kpi-row');
       const periodRow = document.getElementById('period-row');
       if (slots && slots.length === 24) {
@@ -526,8 +554,8 @@
 
       const dayTabs = document.getElementById('day-tabs');
       dayTabs.innerHTML =
-        '<button type="button" class="pill ' + (activeDay === 'today' ? 'active' : '') + '" data-day="today">на сьогодні ' + (item.today_date || '') + '</button>' +
-        '<button type="button" class="pill ' + (activeDay === 'tomorrow' ? 'active' : '') + '" data-day="tomorrow">на завтра ' + (item.tomorrow_date || '') + '</button>';
+        '<button type="button" class="pill ' + (activeDay === 'today' ? 'active' : '') + '" data-day="today">на сьогодні ' + (days.todayDate || '') + '</button>' +
+        '<button type="button" class="pill ' + (activeDay === 'tomorrow' ? 'active' : '') + '" data-day="tomorrow">на завтра ' + (days.tomorrowDate || '') + '</button>';
       dayTabs.querySelectorAll('[data-day]').forEach(b => b.onclick = () => {
         activeDay = b.dataset.day;
         localStorage.setItem('dtek_day', activeDay);
