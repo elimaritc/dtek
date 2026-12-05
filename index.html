@@ -68,6 +68,28 @@
       flex-direction: column;
       gap: 12px;
     }
+    .countdown {
+      border-radius: 12px;
+      padding: 11px 14px;
+      font-size: 14px;
+      font-weight: 600;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .countdown.is-off {
+      background: var(--off-bg);
+      color: #991b1b;
+      border: 1px solid #fecaca;
+    }
+    .countdown.is-on {
+      background: var(--ok-bg);
+      color: #065f46;
+      border: 1px solid #a7f3d0;
+    }
+    .countdown-sub { font-size: 12px; font-weight: 500; opacity: 0.85; }
     .kpi-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .kpi {
       border-radius: 12px;
@@ -81,6 +103,19 @@
     .kpi.off { background: var(--off-bg); border-color: #fecaca; }
     .kpi span { font-size: 12px; color: var(--muted); }
     .kpi strong { font-size: 16px; }
+    .period-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .period-card {
+      border-radius: 10px;
+      padding: 8px 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .period-label { font-size: 11px; color: var(--muted); }
+    .period-val { font-size: 14px; font-weight: 700; color: var(--off-fg); }
+    .period-val.zero { color: var(--muted); }
     .notice {
       background: var(--notice-bg);
       border-left: 4px solid var(--notice-border);
@@ -182,7 +217,9 @@
 
     <div class="card">
       <div class="sub" id="full-addr"></div>
+      <div id="countdown-box"></div>
       <div class="kpi-row" id="kpi-row"></div>
+      <div class="period-row" id="period-row"></div>
       <div class="notice" id="notice-box"></div>
       <div class="btn-row" id="day-tabs"></div>
       <div id="schedule-root"></div>
@@ -217,17 +254,36 @@
       return String(i).padStart(2, '0') + '-' + String(i + 1).padStart(2, '0');
     }
 
-    function calcStats(slots) {
+    function toHalfs(slots) {
+      return slots.flatMap(s => s === 'on' ? [0,0] : s === 'off' ? [1,1] : s === 'first30' ? [1,0] : [0,1]);
+    }
+
+    function calcOffHours(slots, startH, endH) {
       let off = 0;
-      for (const s of slots) {
+      for (let i = startH; i < endH; i++) {
+        const s = slots[i];
         if (s === 'off') off += 1;
         else if (s === 'first30' || s === 'second30') off += 0.5;
       }
-      return { off, on: 24 - off };
+      return off;
+    }
+
+    function fmtDuration(mins) {
+      const h = Math.floor(mins / 60);
+      const m = mins % 60;
+      if (h > 0 && m > 0) return h + ' год ' + m + ' хв';
+      if (h > 0) return h + ' год';
+      return m + ' хв';
+    }
+
+    function fmtHalfTime(idx) {
+      const h = Math.floor(idx / 2) % 24;
+      const m = idx % 2 ? '30' : '00';
+      return String(h).padStart(2, '0') + ':' + m;
     }
 
     function formatIntervals(slots) {
-      const halfs = slots.flatMap(s => s === 'on' ? [0,0] : s === 'off' ? [1,1] : s === 'first30' ? [1,0] : [0,1]);
+      const halfs = toHalfs(slots);
       const res = [];
       let start = null;
       const fmt = idx => String(Math.floor(idx / 2)).padStart(2, '0') + ':' + (idx % 2 ? '30' : '00');
@@ -239,6 +295,61 @@
         }
       }
       return res.length ? res.join(' · ') : 'Отключений нет';
+    }
+
+    function renderCountdown(item) {
+      const box = document.getElementById('countdown-box');
+      if (!item || !item.today || item.today.length !== 24) {
+        box.innerHTML = '';
+        return;
+      }
+      const now = new Date();
+      const nowMin = now.getHours() * 60 + now.getMinutes();
+      const curIdx = Math.floor(nowMin / 30);
+      const halfsToday = toHalfs(item.today);
+      const halfsTom = (item.tomorrow && item.tomorrow.length === 24) ? toHalfs(item.tomorrow) : null;
+      const allHalfs = halfsTom ? halfsToday.concat(halfsTom) : halfsToday;
+
+      if (allHalfs[curIdx] === 1) {
+        let nextOn = -1;
+        for (let j = curIdx + 1; j < allHalfs.length; j++) {
+          if (allHalfs[j] === 0) { nextOn = j; break; }
+        }
+        if (nextOn !== -1) {
+          const leftMin = nextOn * 30 - nowMin;
+          box.innerHTML =
+            '<div class="countdown is-off">' +
+              '<span>Зараз відключення · До включення: ' + fmtDuration(leftMin) + '</span>' +
+              '<span class="countdown-sub">Орієнтовно о ' + fmtHalfTime(nextOn) + '</span>' +
+            '</div>';
+        } else {
+          const leftMin = 48 * 30 - nowMin;
+          box.innerHTML =
+            '<div class="countdown is-off">' +
+              '<span>Зараз відключення · До кінця доби: ' + fmtDuration(leftMin) + '</span>' +
+              '<span class="countdown-sub">Включення після 24:00</span>' +
+            '</div>';
+        }
+      } else {
+        let nextOff = -1;
+        for (let j = curIdx + 1; j < halfsToday.length; j++) {
+          if (halfsToday[j] === 1) { nextOff = j; break; }
+        }
+        if (nextOff !== -1) {
+          const leftMin = nextOff * 30 - nowMin;
+          box.innerHTML =
+            '<div class="countdown is-on">' +
+              '<span>Зараз світло є · До відключення: ' + fmtDuration(leftMin) + '</span>' +
+              '<span class="countdown-sub">Наступне о ' + fmtHalfTime(nextOff) + '</span>' +
+            '</div>';
+        } else {
+          box.innerHTML =
+            '<div class="countdown is-on">' +
+              '<span>Зараз світло є</span>' +
+              '<span class="countdown-sub">До кінця доби відключень немає</span>' +
+            '</div>';
+        }
+      }
     }
 
     function buildMergedAddresses() {
@@ -256,14 +367,14 @@
           label: cfg.label || shortAddr,
           full_address: cfg.city + ', ' + shortAddr,
           not_in_shutdowns: true,
-          status_text: 'Ожидание обновления данных с сайта ДТЭК.',
+          status_text: '',
           status_updated: '—',
           schedule_updated: '—',
           today_date: '',
           tomorrow_date: '',
           today: Array(24).fill('on'),
           tomorrow: null,
-          tomorrow_note: 'Отключений не запланировано.'
+          tomorrow_note: ''
         };
       }
       for (const k of Object.keys(schedMap)) {
@@ -301,21 +412,37 @@
       document.getElementById('full-addr').textContent =
         item.full_address + ' · График обновлен: ' + (item.schedule_updated || '—');
 
+      renderCountdown(item);
+
       const slots = activeDay === 'today' ? item.today : item.tomorrow;
       const kpiRow = document.getElementById('kpi-row');
+      const periodRow = document.getElementById('period-row');
       if (slots && slots.length === 24) {
-        const st = calcStats(slots);
+        const offTotal = calcOffHours(slots, 0, 24);
+        const onTotal = 24 - offTotal;
         kpiRow.innerHTML =
-          '<div class="kpi"><span>Світло є</span><strong>' + st.on + ' год</strong></div>' +
-          '<div class="kpi off"><span>Світла немає</span><strong>' + st.off + ' год</strong></div>';
+          '<div class="kpi"><span>Світло є</span><strong>' + onTotal + ' год</strong></div>' +
+          '<div class="kpi off"><span>Світла немає</span><strong>' + offTotal + ' год</strong></div>';
+
+        const p1 = calcOffHours(slots, 0, 8);
+        const p2 = calcOffHours(slots, 8, 18);
+        const p3 = calcOffHours(slots, 18, 24);
+        periodRow.innerHTML =
+          '<div class="period-card"><span class="period-label">Без світла 00:00–08:00</span><span class="period-val' + (p1 === 0 ? ' zero' : '') + '">' + p1 + ' год</span></div>' +
+          '<div class="period-card"><span class="period-label">Без світла 08:00–18:00</span><span class="period-val' + (p2 === 0 ? ' zero' : '') + '">' + p2 + ' год</span></div>' +
+          '<div class="period-card"><span class="period-label">Без світла 18:00–24:00</span><span class="period-val' + (p3 === 0 ? ' zero' : '') + '">' + p3 + ' год</span></div>';
       } else {
         kpiRow.innerHTML = '';
+        periodRow.innerHTML = '';
       }
 
       const noticeBox = document.getElementById('notice-box');
       noticeBox.className = 'notice' + (item.not_in_shutdowns ? ' ok' : '');
+      const fallbackStatus = item.not_in_shutdowns
+        ? 'Адреса відсутня у списку відключень на сайті ДТЕК — на даний момент відключень немає (світло є).'
+        : 'Статус недоступен';
       noticeBox.innerHTML =
-        (item.status_text || 'Статус недоступен') +
+        (item.status_text || fallbackStatus) +
         '<div class="sub" style="margin-top:4px;">Статус обновлен: ' + (item.status_updated || '—') + '</div>';
 
       const dayTabs = document.getElementById('day-tabs');
@@ -330,13 +457,15 @@
 
       const root = document.getElementById('schedule-root');
       if (!slots || slots.length !== 24) {
-        root.innerHTML = '<div class="empty">' + (item.tomorrow_note || 'График еще не опубликован.') + '</div>';
+        const tomFallback = item.not_in_shutdowns
+          ? 'Відключень не заплановано.'
+          : 'Інформація від НЕК «Укренерго» про обмеження на наступний день ще не надходила.';
+        root.innerHTML = '<div class="empty">' + (item.tomorrow_note || tomFallback) + '</div>';
         return;
       }
 
       const nowHr = new Date().getHours();
-      const bar = slots.flatMap(s => s === 'on' ? ['on','on'] : s === 'off' ? ['off','off'] : s === 'first30' ? ['off','on'] : ['on','off'])
-        .map(c => '<span class="' + c + '"></span>').join('');
+      const bar = toHalfs(slots).map(c => '<span class="' + (c ? 'off' : 'on') + '"></span>').join('');
 
       const cols = slots.map((s, i) => {
         const icon = s === 'on' ? '' : s === 'off' ? OFF_SVG : HALF_SVG;
@@ -405,6 +534,7 @@
       if (document.visibilityState === 'visible') loadData();
     });
     setInterval(loadData, AUTO_REFRESH_MS);
+    setInterval(() => { if (payload) render(); }, 30000);
     loadData();
   </script>
 </body>
