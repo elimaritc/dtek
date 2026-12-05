@@ -21,6 +21,8 @@
       --primary: #2563eb;
       --notice-bg: #fef9c3;
       --notice-border: #eab308;
+      --ok-bg: #ecfdf5;
+      --ok-border: #10b981;
     }
     * { box-sizing: border-box; }
     body {
@@ -55,6 +57,7 @@
       font-size: 12px;
       cursor: pointer;
     }
+    .refresh-btn:disabled { opacity: 0.6; cursor: wait; }
     .card {
       background: var(--card);
       border-radius: 16px;
@@ -84,6 +87,10 @@
       padding: 10px 12px;
       font-size: 12px;
       line-height: 1.45;
+    }
+    .notice.ok {
+      background: var(--ok-bg);
+      border-left-color: var(--ok-border);
     }
     .bar {
       display: grid;
@@ -186,6 +193,9 @@
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
 
+    const RAW_BASE = 'https://raw.githubusercontent.com/elimaritc/dtek/main';
+    const AUTO_REFRESH_MS = 5 * 60 * 1000;
+
     const LABELS = {
       on: 'Світло є',
       off: 'Світла немає',
@@ -196,9 +206,11 @@
     const HALF_SVG = '<svg width="15" height="15" viewBox="0 0 20 20"><path d="M11 2L5 11h4l-1 7 7-9h-4l0-7z" fill="#d97706"/></svg>';
 
     let payload = null;
+    let addrConfig = [];
     let activeAddr = localStorage.getItem('dtek_addr') || '';
-    let activeDay = 'today';
+    let activeDay = localStorage.getItem('dtek_day') || 'today';
     let selectedHour = new Date().getHours();
+    let lastChecked = '';
 
     function hrText(i) {
       return String(i).padStart(2, '0') + '-' + String(i + 1).padStart(2, '0');
@@ -228,26 +240,63 @@
       return res.length ? res.join(' · ') : 'Отключений нет';
     }
 
-    function render() {
-      if (!payload) return;
-      const keys = Object.keys(payload.addresses || {});
-      if (!keys.length) return;
-      if (!activeAddr || !payload.addresses[activeAddr]) activeAddr = keys[0];
+    function buildMergedAddresses() {
+      const merged = {};
+      const schedMap = (payload && payload.addresses) ? payload.addresses : {};
+      for (const cfg of addrConfig) {
+        const key = cfg.id;
+        const fromSched = schedMap[key];
+        const shortAddr = cfg.street + ', ' + cfg.house;
+        merged[key] = fromSched ? {
+          ...fromSched,
+          label: cfg.label === 'Адрес второй' ? shortAddr : (cfg.label || shortAddr),
+          full_address: fromSched.full_address || (cfg.city + ', ' + shortAddr)
+        } : {
+          label: cfg.label === 'Адрес второй' ? shortAddr : (cfg.label || shortAddr),
+          full_address: cfg.city + ', ' + shortAddr,
+          not_in_shutdowns: true,
+          status_text: 'Ожидание обновления данных с сайта ДТЭК (или по адресу нет отключений).',
+          status_updated: '—',
+          schedule_updated: '—',
+          today_date: '',
+          tomorrow_date: '',
+          today: Array(24).fill('on'),
+          tomorrow: null,
+          tomorrow_note: 'Отключений не запланировано.'
+        };
+      }
+      for (const k of Object.keys(schedMap)) {
+        if (!merged[k]) merged[k] = schedMap[k];
+      }
+      return merged;
+    }
 
-      document.getElementById('gen-time').textContent = 'Обновлено: ' + (payload.generated_at || '—');
+    function render() {
+      const addrMap = buildMergedAddresses();
+      const keys = Object.keys(addrMap);
+      if (!keys.length) return;
+      if (!activeAddr || !addrMap[activeAddr]) activeAddr = keys[0];
+
+      document.getElementById('gen-time').textContent =
+        'Данные ДТЭК: ' + ((payload && payload.generated_at) || '—') +
+        (lastChecked ? ' · Проверено: ' + lastChecked : '');
 
       const addrTabs = document.getElementById('addr-tabs');
-      addrTabs.innerHTML = keys.map(k =>
-        '<button class="pill ' + (k === activeAddr ? 'active' : '') + '" data-addr="' + k + '">' +
-        payload.addresses[k].label + '</button>'
-      ).join('');
-      addrTabs.querySelectorAll('[data-addr]').forEach(b => b.onclick = () => {
-        activeAddr = b.dataset.addr;
-        localStorage.setItem('dtek_addr', activeAddr);
-        render();
+      addrTabs.innerHTML = '';
+      keys.forEach(k => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pill' + (k === activeAddr ? ' active' : '');
+        btn.textContent = addrMap[k].label || k;
+        btn.onclick = () => {
+          activeAddr = k;
+          localStorage.setItem('dtek_addr', activeAddr);
+          render();
+        };
+        addrTabs.appendChild(btn);
       });
 
-      const item = payload.addresses[activeAddr];
+      const item = addrMap[activeAddr];
       document.getElementById('full-addr').textContent =
         item.full_address + ' · График обновлен: ' + (item.schedule_updated || '—');
 
@@ -262,16 +311,19 @@
         kpiRow.innerHTML = '';
       }
 
-      document.getElementById('notice-box').innerHTML =
+      const noticeBox = document.getElementById('notice-box');
+      noticeBox.className = 'notice' + (item.not_in_shutdowns ? ' ok' : '');
+      noticeBox.innerHTML =
         (item.status_text || 'Статус недоступен') +
         '<div class="sub" style="margin-top:4px;">Статус обновлен: ' + (item.status_updated || '—') + '</div>';
 
       const dayTabs = document.getElementById('day-tabs');
       dayTabs.innerHTML =
-        '<button class="pill ' + (activeDay === 'today' ? 'active' : '') + '" data-day="today">на сьогодні ' + (item.today_date || '') + '</button>' +
-        '<button class="pill ' + (activeDay === 'tomorrow' ? 'active' : '') + '" data-day="tomorrow">на завтра ' + (item.tomorrow_date || '') + '</button>';
+        '<button type="button" class="pill ' + (activeDay === 'today' ? 'active' : '') + '" data-day="today">на сьогодні ' + (item.today_date || '') + '</button>' +
+        '<button type="button" class="pill ' + (activeDay === 'tomorrow' ? 'active' : '') + '" data-day="tomorrow">на завтра ' + (item.tomorrow_date || '') + '</button>';
       dayTabs.querySelectorAll('[data-day]').forEach(b => b.onclick = () => {
         activeDay = b.dataset.day;
+        localStorage.setItem('dtek_day', activeDay);
         render();
       });
 
@@ -289,7 +341,7 @@
         const icon = s === 'on' ? '' : s === 'off' ? OFF_SVG : HALF_SVG;
         return '<div class="col">' +
           '<div class="hr ' + (activeDay === 'today' && i === nowHr ? 'now' : '') + '">' + hrText(i) + '</div>' +
-          '<button class="cell ' + s + (i === selectedHour ? ' sel' : '') + '" data-h="' + i + '">' + icon + '</button>' +
+          '<button type="button" class="cell ' + s + (i === selectedHour ? ' sel' : '') + '" data-h="' + i + '">' + icon + '</button>' +
           '</div>';
       }).join('');
 
@@ -313,13 +365,43 @@
       });
     }
 
+    async function fetchJson(rawPath, localPath) {
+      const ts = '?t=' + Date.now();
+      try {
+        const r = await fetch(RAW_BASE + rawPath + ts, { cache: 'no-store' });
+        if (r.ok) return await r.json();
+      } catch (_) {}
+      const r2 = await fetch(localPath + ts, { cache: 'no-store' });
+      return await r2.json();
+    }
+
     async function loadData() {
-      const r = await fetch('./data/schedule.json?t=' + Date.now(), { cache: 'no-store' });
-      payload = await r.json();
-      render();
+      const btn = document.getElementById('btn-refresh');
+      btn.disabled = true;
+      btn.textContent = 'Обновляю...';
+      try {
+        const [addrs, sched] = await Promise.all([
+          fetchJson('/addresses.json', './addresses.json').catch(() => []),
+          fetchJson('/data/schedule.json', './data/schedule.json')
+        ]);
+        if (Array.isArray(addrs)) addrConfig = addrs;
+        payload = sched;
+        lastChecked = new Date().toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        selectedHour = new Date().getHours();
+        render();
+      } catch (e) {
+        document.getElementById('gen-time').textContent = 'Ошибка обновления — проверьте интернет';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Обновить';
+      }
     }
 
     document.getElementById('btn-refresh').onclick = loadData;
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') loadData();
+    });
+    setInterval(loadData, AUTO_REFRESH_MS);
     loadData();
   </script>
 </body>
