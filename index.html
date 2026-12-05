@@ -106,16 +106,18 @@
     .period-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
     .period-card {
       border-radius: 10px;
-      padding: 8px 12px;
+      padding: 9px 12px;
       background: var(--bg);
       border: 1px solid var(--border);
       display: flex;
       flex-direction: column;
-      gap: 2px;
+      gap: 3px;
     }
     .period-label { font-size: 11px; color: var(--muted); }
-    .period-val { font-size: 14px; font-weight: 700; color: var(--off-fg); }
-    .period-val.zero { color: var(--muted); }
+    .period-metric { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+    .period-pct { font-size: 18px; font-weight: 700; color: var(--off-fg); }
+    .period-pct.zero { color: var(--muted); }
+    .period-hrs { font-size: 12px; font-weight: 500; color: var(--muted); }
     .notice {
       background: var(--notice-bg);
       border-left: 4px solid var(--notice-border);
@@ -352,6 +354,17 @@
       }
     }
 
+    function periodCardHtml(label, hrs, totalOff) {
+      const pct = totalOff > 0 ? Math.round((hrs / totalOff) * 100) : 0;
+      return '<div class="period-card">' +
+        '<span class="period-label">' + label + '</span>' +
+        '<div class="period-metric">' +
+          '<span class="period-pct' + (hrs === 0 ? ' zero' : '') + '">' + pct + '%</span>' +
+          '<span class="period-hrs">' + hrs + ' год</span>' +
+        '</div>' +
+      '</div>';
+    }
+
     function buildMergedAddresses() {
       const merged = {};
       const schedMap = (payload && payload.addresses) ? payload.addresses : {};
@@ -428,9 +441,9 @@
         const p2 = calcOffHours(slots, 8, 18);
         const p3 = calcOffHours(slots, 18, 24);
         periodRow.innerHTML =
-          '<div class="period-card"><span class="period-label">Без світла 00:00–08:00</span><span class="period-val' + (p1 === 0 ? ' zero' : '') + '">' + p1 + ' год</span></div>' +
-          '<div class="period-card"><span class="period-label">Без світла 08:00–18:00</span><span class="period-val' + (p2 === 0 ? ' zero' : '') + '">' + p2 + ' год</span></div>' +
-          '<div class="period-card"><span class="period-label">Без світла 18:00–24:00</span><span class="period-val' + (p3 === 0 ? ' zero' : '') + '">' + p3 + ' год</span></div>';
+          periodCardHtml('Без світла 00:00–08:00', p1, offTotal) +
+          periodCardHtml('Без світла 08:00–18:00', p2, offTotal) +
+          periodCardHtml('Без світла 18:00–24:00', p3, offTotal);
       } else {
         kpiRow.innerHTML = '';
         periodRow.innerHTML = '';
