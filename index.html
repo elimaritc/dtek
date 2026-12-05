@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta name="theme-color" content="#e53935">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -190,10 +191,10 @@
 
   <script>
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
     }
 
-    const RAW_BASE = 'https://raw.githubusercontent.com/elimaritc/dtek/main';
+    const API_BASE = 'https://api.github.com/repos/elimaritc/dtek/contents';
     const AUTO_REFRESH_MS = 5 * 60 * 1000;
 
     const LABELS = {
@@ -249,13 +250,13 @@
         const shortAddr = cfg.street + ', ' + cfg.house;
         merged[key] = fromSched ? {
           ...fromSched,
-          label: cfg.label === 'Адрес второй' ? shortAddr : (cfg.label || shortAddr),
+          label: cfg.label || shortAddr,
           full_address: fromSched.full_address || (cfg.city + ', ' + shortAddr)
         } : {
-          label: cfg.label === 'Адрес второй' ? shortAddr : (cfg.label || shortAddr),
+          label: cfg.label || shortAddr,
           full_address: cfg.city + ', ' + shortAddr,
           not_in_shutdowns: true,
-          status_text: 'Ожидание обновления данных с сайта ДТЭК (или по адресу нет отключений).',
+          status_text: 'Ожидание обновления данных с сайта ДТЭК.',
           status_updated: '—',
           schedule_updated: '—',
           today_date: '',
@@ -365,13 +366,15 @@
       });
     }
 
-    async function fetchJson(rawPath, localPath) {
-      const ts = '?t=' + Date.now();
+    async function fetchFreshJson(apiPath, localPath) {
       try {
-        const r = await fetch(RAW_BASE + rawPath + ts, { cache: 'no-store' });
+        const r = await fetch(API_BASE + apiPath + '?ref=main&_=' + Date.now(), {
+          headers: { 'Accept': 'application/vnd.github.raw' },
+          cache: 'no-store'
+        });
         if (r.ok) return await r.json();
       } catch (_) {}
-      const r2 = await fetch(localPath + ts, { cache: 'no-store' });
+      const r2 = await fetch(localPath + '?_=' + Date.now(), { cache: 'no-store' });
       return await r2.json();
     }
 
@@ -381,8 +384,8 @@
       btn.textContent = 'Обновляю...';
       try {
         const [addrs, sched] = await Promise.all([
-          fetchJson('/addresses.json', './addresses.json').catch(() => []),
-          fetchJson('/data/schedule.json', './data/schedule.json')
+          fetchFreshJson('/addresses.json', './addresses.json').catch(() => []),
+          fetchFreshJson('/data/schedule.json', './data/schedule.json')
         ]);
         if (Array.isArray(addrs)) addrConfig = addrs;
         payload = sched;
