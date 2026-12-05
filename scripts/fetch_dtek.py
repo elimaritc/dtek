@@ -48,30 +48,41 @@ def dismiss_modals(page):
 
 def select_autocomplete(page, input_selector: str, value: str, exact_match: bool = False) -> bool:
     inp = page.locator(input_selector).first
-    if inp.count() == 0 or inp.is_disabled():
+    if inp.count() == 0:
         return False
+    for _ in range(15):
+        if not inp.is_disabled():
+            break
+        page.wait_for_timeout(500)
+    if inp.is_disabled():
+        return False
+
     inp.click()
     inp.fill("")
-    inp.type(value, delay=40)
-    page.wait_for_timeout(1500)
+    inp.type(value, delay=50)
 
     container = inp.locator("xpath=..")
     list_items = container.locator(".autocomplete-item, [id$='autocomplete-list'] > div, .autocomplete-list div")
-    count = list_items.count()
     target = value.strip().lower()
 
-    for i in range(min(count, 60)):
-        item = list_items.nth(i)
-        if not item.is_visible():
-            continue
-        txt = (item.inner_text() or "").strip()
-        if not txt:
-            continue
-        low = txt.lower()
-        if (exact_match and low == target) or (not exact_match and target in low):
-            item.click()
-            page.wait_for_timeout(1200)
-            return True
+    for _ in range(16):
+        page.wait_for_timeout(500)
+        count = list_items.count()
+        for i in range(min(count, 60)):
+            item = list_items.nth(i)
+            try:
+                if not item.is_visible():
+                    continue
+                txt = (item.inner_text() or "").strip()
+                if not txt:
+                    continue
+                low = txt.lower()
+                if (exact_match and low == target) or (not exact_match and target in low):
+                    item.click()
+                    page.wait_for_timeout(1200)
+                    return True
+            except Exception:
+                continue
 
     return False
 
@@ -82,7 +93,7 @@ def extract_status_box(page, fallback_time: str):
         "#showCurOutage.active",
         "#showCurOutage",
         ".m-attention.active",
-        "div:has-text('Дата оновлення інформації')",
+        "div:has-text('Р”Р°С‚Р° РѕРЅРѕРІР»РµРЅРЅСЏ С–РЅС„РѕСЂРјР°С†С–С—')",
     ]
     for sel in candidates:
         loc = page.locator(sel)
@@ -92,7 +103,7 @@ def extract_status_box(page, fallback_time: str):
                 if not el.is_visible():
                     continue
                 txt = (el.inner_text() or "").strip()
-                if txt and ("Дата оновлення інформації" in txt or "відсутня електроенергія" in txt or "відсутнє світло" in txt):
+                if txt and ("Р”Р°С‚Р° РѕРЅРѕРІР»РµРЅРЅСЏ С–РЅС„РѕСЂРјР°С†С–С—" in txt or "РІС–РґСЃСѓС‚РЅСЏ РµР»РµРєС‚СЂРѕРµРЅРµСЂРіС–СЏ" in txt or "РІС–РґСЃСѓС‚РЅС” СЃРІС–С‚Р»Рѕ" in txt):
                     if len(txt) < 1200:
                         raw = txt
                         break
@@ -102,7 +113,7 @@ def extract_status_box(page, fallback_time: str):
             break
 
     if not raw:
-        return "Статус недоступен", fallback_time
+        return "РЎС‚Р°С‚СѓСЃ РЅРµРґРѕСЃС‚СѓРїРµРЅ", fallback_time
 
     status_updated = fallback_time
     lines = []
@@ -110,7 +121,7 @@ def extract_status_box(page, fallback_time: str):
         clean = line.strip()
         if not clean:
             continue
-        m = re.search(r"Дата оновлення інформації\s*[—–-]\s*(.+)", clean)
+        m = re.search(r"Р”Р°С‚Р° РѕРЅРѕРІР»РµРЅРЅСЏ С–РЅС„РѕСЂРјР°С†С–С—\s*[вЂ”вЂ“-]\s*(.+)", clean)
         if m:
             status_updated = m.group(1).strip()
             continue
@@ -122,7 +133,7 @@ def extract_status_box(page, fallback_time: str):
 
 def clean_date_label(raw: str) -> str:
     txt = (raw or "").strip()
-    txt = re.sub(r"^(на\s+сьогодні|на\s+завтра)\s*", "", txt, flags=re.IGNORECASE)
+    txt = re.sub(r"^(РЅР°\s+СЃСЊРѕРіРѕРґРЅС–|РЅР°\s+Р·Р°РІС‚СЂР°)\s*", "", txt, flags=re.IGNORECASE)
     return txt.strip()
 
 
@@ -141,9 +152,9 @@ def format_intervals(slots):
         if i < 48 and halfs[i] == 1 and start is None:
             start = i
         if (i == 48 or halfs[i] == 0) and start is not None:
-            res.append(f"{fmt(start)}–{fmt(i)}")
+            res.append(f"{fmt(start)}вЂ“{fmt(i)}")
             start = None
-    return ", ".join(res) if res else "отключений нет"
+    return ", ".join(res) if res else "РѕС‚РєР»СЋС‡РµРЅРёР№ РЅРµС‚"
 
 
 def maybe_notify_telegram(new_data, old_data):
@@ -151,19 +162,19 @@ def maybe_notify_telegram(new_data, old_data):
     chat_id = os.getenv("TELEGRAM_CHAT_ID")
     if not token or not chat_id:
         return
-    lines = [f"Обновление графиков ДТЭК ({new_data['generated_at']})"]
+    lines = [f"РћР±РЅРѕРІР»РµРЅРёРµ РіСЂР°С„РёРєРѕРІ Р”РўР­Рљ ({new_data['generated_at']})"]
     changed = False
     for k, item in new_data["addresses"].items():
         old_item = (old_data or {}).get("addresses", {}).get(k, {})
         if item.get("today") != old_item.get("today") or item.get("tomorrow") != old_item.get("tomorrow"):
             changed = True
         if item.get("not_in_shutdowns"):
-            today_str = "отключений нет (адрес отсутствует в списке отключений)"
-            tom_str = "отключений нет"
+            today_str = "РѕС‚РєР»СЋС‡РµРЅРёР№ РЅРµС‚ (Р°РґСЂРµСЃ РѕС‚СЃСѓС‚СЃС‚РІСѓРµС‚ РІ СЃРїРёСЃРєРµ РѕС‚РєР»СЋС‡РµРЅРёР№)"
+            tom_str = "РѕС‚РєР»СЋС‡РµРЅРёР№ РЅРµС‚"
         else:
-            today_str = format_intervals(item["today"]) if item.get("today") else "нет данных"
-            tom_str = format_intervals(item["tomorrow"]) if item.get("tomorrow") else "еще нет"
-        lines.append(f"\n{item['label']}\nСегодня ({item['today_date']}): {today_str}\nЗавтра ({item['tomorrow_date']}): {tom_str}")
+            today_str = format_intervals(item["today"]) if item.get("today") else "РЅРµС‚ РґР°РЅРЅС‹С…"
+            tom_str = format_intervals(item["tomorrow"]) if item.get("tomorrow") else "РµС‰Рµ РЅРµС‚"
+        lines.append(f"\n{item['label']}\nРЎРµРіРѕРґРЅСЏ ({item['today_date']}): {today_str}\nР—Р°РІС‚СЂР° ({item['tomorrow_date']}): {tom_str}")
     if not changed and old_data:
         return
     body = json.dumps({"chat_id": chat_id, "text": "\n".join(lines)}).encode("utf-8")
@@ -180,20 +191,21 @@ def make_no_outage_entry(addr, kyiv_now, today_date="", tomorrow_date=""):
         "label": addr["label"],
         "full_address": f"{addr['city']}, {addr['street']}, {addr['house']}",
         "not_in_shutdowns": True,
-        "status_text": "Адреса відсутня у списку відключень на сайті ДТЕК — на даний момент відключень немає (світло є).",
+        "status_text": "РђРґСЂРµСЃР° РІС–РґСЃСѓС‚РЅСЏ Сѓ СЃРїРёСЃРєСѓ РІС–РґРєР»СЋС‡РµРЅСЊ РЅР° СЃР°Р№С‚С– Р”РўР•Рљ вЂ” РЅР° РґР°РЅРёР№ РјРѕРјРµРЅС‚ РІС–РґРєР»СЋС‡РµРЅСЊ РЅРµРјР°С” (СЃРІС–С‚Р»Рѕ С”).",
         "status_updated": kyiv_now,
         "schedule_updated": kyiv_now,
         "today_date": today_date,
         "tomorrow_date": tomorrow_date,
         "today": ["on"] * 24,
         "tomorrow": None,
-        "tomorrow_note": "Відключень не заплановано.",
+        "tomorrow_note": "Р’С–РґРєР»СЋС‡РµРЅСЊ РЅРµ Р·Р°РїР»Р°РЅРѕРІР°РЅРѕ.",
     }
 
 
 def main():
     addresses = json.loads(ADDRESSES_FILE.read_text(encoding="utf-8"))
     old_data = json.loads(OUT_FILE.read_text(encoding="utf-8")) if OUT_FILE.exists() else None
+    old_addrs = (old_data or {}).get("addresses", {})
     kyiv_now = datetime.now(ZoneInfo("Europe/Kyiv")).strftime("%d.%m.%Y %H:%M")
     result = {"generated_at": kyiv_now, "addresses": {}}
 
@@ -202,22 +214,32 @@ def main():
         page = browser.new_page(locale="uk-UA")
 
         for addr in addresses:
+            aid = addr["id"]
             try:
-                print(f"Checking: {addr['id']} ({addr['city']}, {addr['street']}, {addr['house']})")
+                print(f"Checking: {aid} ({addr['city']}, {addr['street']}, {addr['house']})")
                 page.goto(URL, wait_until="networkidle", timeout=60000)
-                page.wait_for_timeout(1000)
+                page.wait_for_timeout(1200)
                 dismiss_modals(page)
 
                 ok_city = select_autocomplete(page, "#city", addr["city"], exact_match=False)
-                ok_street = ok_city and select_autocomplete(page, "#street", addr["street"], exact_match=False)
-                ok_house = ok_street and select_autocomplete(page, "#house_num", addr["house"], exact_match=True)
-
-                if not ok_house:
-                    print(f"  -> Not in shutdown list (city={ok_city}, street={ok_street}, house={ok_house})")
-                    result["addresses"][addr["id"]] = make_no_outage_entry(addr, kyiv_now)
+                if not ok_city:
+                    print("  -> City load timeout, keeping previous data")
+                    result["addresses"][aid] = old_addrs.get(aid) or make_no_outage_entry(addr, kyiv_now)
                     continue
 
-                page.wait_for_timeout(1500)
+                ok_street = select_autocomplete(page, "#street", addr["street"], exact_match=False)
+                if not ok_street:
+                    print("  -> Street load timeout, keeping previous data")
+                    result["addresses"][aid] = old_addrs.get(aid) or make_no_outage_entry(addr, kyiv_now)
+                    continue
+
+                ok_house = select_autocomplete(page, "#house_num", addr["house"], exact_match=True)
+                if not ok_house:
+                    print("  -> House not in DTEK shutdown list")
+                    result["addresses"][aid] = make_no_outage_entry(addr, kyiv_now)
+                    continue
+
+                page.wait_for_timeout(2000)
                 status_text, status_updated = extract_status_box(page, kyiv_now)
 
                 upd_el = page.locator(".discon-fact-info-text, .update").first
@@ -230,22 +252,22 @@ def main():
 
                 if tabs.count() > 0:
                     tabs.nth(0).click()
-                    page.wait_for_timeout(500)
+                    page.wait_for_timeout(600)
                 today_slots = parse_table(page)
 
                 if not today_slots:
                     print("  -> No schedule table rendered")
-                    result["addresses"][addr["id"]] = make_no_outage_entry(addr, kyiv_now, today_date, tomorrow_date)
+                    result["addresses"][aid] = make_no_outage_entry(addr, kyiv_now, today_date, tomorrow_date)
                     continue
 
                 tomorrow_slots = None
                 if tabs.count() > 1:
                     tabs.nth(1).click()
-                    page.wait_for_timeout(500)
+                    page.wait_for_timeout(600)
                     tomorrow_slots = parse_table(page)
 
                 print(f"  -> Parsed OK: today={format_intervals(today_slots)} | status={status_updated}")
-                result["addresses"][addr["id"]] = {
+                result["addresses"][aid] = {
                     "label": addr["label"],
                     "full_address": f"{addr['city']}, {addr['street']}, {addr['house']}",
                     "not_in_shutdowns": False,
@@ -256,11 +278,11 @@ def main():
                     "tomorrow_date": tomorrow_date,
                     "today": today_slots,
                     "tomorrow": tomorrow_slots,
-                    "tomorrow_note": "Інформація від НЕК «Укренерго» про обмеження на наступний день ще не надходила.",
+                    "tomorrow_note": "Р†РЅС„РѕСЂРјР°С†С–СЏ РІС–Рґ РќР•Рљ В«РЈРєСЂРµРЅРµСЂРіРѕВ» РїСЂРѕ РѕР±РјРµР¶РµРЅРЅСЏ РЅР° РЅР°СЃС‚СѓРїРЅРёР№ РґРµРЅСЊ С‰Рµ РЅРµ РЅР°РґС…РѕРґРёР»Р°.",
                 }
             except Exception as exc:
-                print(f"  -> Warning for {addr['id']}: {exc}")
-                result["addresses"][addr["id"]] = make_no_outage_entry(addr, kyiv_now)
+                print(f"  -> Error for {aid}: {exc}, keeping previous data")
+                result["addresses"][aid] = old_addrs.get(aid) or make_no_outage_entry(addr, kyiv_now)
 
         browser.close()
 
