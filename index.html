@@ -141,6 +141,8 @@
     }
     .bar .on { background: #fff; }
     .bar .off { background: var(--off-fg); }
+
+    /* Desktop 24-column horizontal grid */
     .grid {
       display: grid;
       grid-template-columns: repeat(24, minmax(0, 1fr));
@@ -175,6 +177,53 @@
     .cell.first30 { background: linear-gradient(90deg, var(--off-bg) 50%, #fff 50%); }
     .cell.second30 { background: linear-gradient(90deg, #fff 50%, var(--off-bg) 50%); }
     .cell.sel { box-shadow: inset 0 0 0 2px var(--primary); }
+
+    /* Mobile 2-column vertical grid (00-12 | 12-24) */
+    .grid-mobile {
+      display: none;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .m-col {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      background: #fff;
+    }
+    .m-row {
+      display: grid;
+      grid-template-columns: 58px 1fr;
+      border-bottom: 1px solid var(--border);
+    }
+    .m-row:last-child { border-bottom: none; }
+    .m-hr {
+      height: 36px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+      background: #fff;
+      border-right: 1px solid var(--border);
+    }
+    .m-hr.now { background: var(--now-bg); font-weight: 700; }
+    .m-cell {
+      height: 36px;
+      border: none;
+      padding: 0;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      background: #fff;
+    }
+    .m-cell.off { background: var(--off-bg); }
+    .m-cell.first30 { background: linear-gradient(90deg, var(--off-bg) 50%, #fff 50%); }
+    .m-cell.second30 { background: linear-gradient(90deg, #fff 50%, var(--off-bg) 50%); }
+    .m-cell.sel { box-shadow: inset 0 0 0 2px var(--primary); }
+
     .detail {
       background: var(--bg);
       border-radius: 10px;
@@ -196,12 +245,8 @@
     .sw.second30 { background: linear-gradient(90deg, #fff 50%, var(--off-bg) 50%); }
     .empty { padding: 22px; text-align: center; font-size: 13px; color: var(--muted); background: var(--bg); border-radius: 12px; }
     @media (max-width: 600px) {
-      .grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-      .col { border-bottom: 1px solid var(--border); }
-      .col:nth-child(6n) { border-right: none; }
-      .col:nth-last-child(-n+6) { border-bottom: none; }
-      .hr { writing-mode: horizontal-tb; height: 28px; }
-      .cell { height: 38px; }
+      .grid { display: none; }
+      .grid-mobile { display: grid; }
     }
   </style>
 </head>
@@ -396,6 +441,19 @@
       return merged;
     }
 
+    function buildMobileCol(slots, startH, endH, nowHr) {
+      let rows = '';
+      for (let i = startH; i < endH; i++) {
+        const s = slots[i];
+        const icon = s === 'on' ? '' : s === 'off' ? OFF_SVG : HALF_SVG;
+        rows += '<div class="m-row">' +
+          '<div class="m-hr ' + (activeDay === 'today' && i === nowHr ? 'now' : '') + '">' + hrText(i) + '</div>' +
+          '<button type="button" class="m-cell ' + s + (i === selectedHour ? ' sel' : '') + '" data-h="' + i + '">' + icon + '</button>' +
+          '</div>';
+      }
+      return '<div class="m-col">' + rows + '</div>';
+    }
+
     function render() {
       const addrMap = buildMergedAddresses();
       const keys = Object.keys(addrMap);
@@ -480,7 +538,7 @@
       const nowHr = new Date().getHours();
       const bar = toHalfs(slots).map(c => '<span class="' + (c ? 'off' : 'on') + '"></span>').join('');
 
-      const cols = slots.map((s, i) => {
+      const desktopCols = slots.map((s, i) => {
         const icon = s === 'on' ? '' : s === 'off' ? OFF_SVG : HALF_SVG;
         return '<div class="col">' +
           '<div class="hr ' + (activeDay === 'today' && i === nowHr ? 'now' : '') + '">' + hrText(i) + '</div>' +
@@ -488,9 +546,14 @@
           '</div>';
       }).join('');
 
+      const mobileCols =
+        buildMobileCol(slots, 0, 12, nowHr) +
+        buildMobileCol(slots, 12, 24, nowHr);
+
       root.innerHTML =
         '<div class="bar">' + bar + '</div>' +
-        '<div class="grid" style="margin-top:12px;">' + cols + '</div>' +
+        '<div class="grid" style="margin-top:12px;">' + desktopCols + '</div>' +
+        '<div class="grid-mobile" style="margin-top:12px;">' + mobileCols + '</div>' +
         '<div class="detail" style="margin-top:12px;">' +
           '<span><strong>' + hrText(selectedHour) + '</strong>: ' + LABELS[slots[selectedHour]] + '</span>' +
           '<span>Без світла: ' + formatIntervals(slots) + '</span>' +
