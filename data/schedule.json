@@ -1,5 +1,5 @@
 {
-  "generated_at": "08.12.2026 03:49",
+  "generated_at": "08.12.2026 04:01",
   "addresses": {
     "addr1": {
       "label": "Незалежності України, 6",
@@ -44,8 +44,8 @@
       "full_address": "м. Кривий Ріг, вул. Незалежності України, 5",
       "not_in_shutdowns": true,
       "status_text": "",
-      "status_updated": "08.12.2026 03:49",
-      "schedule_updated": "08.12.2026 03:49",
+      "status_updated": "08.12.2026 04:01",
+      "schedule_updated": "08.12.2026 04:01",
       "today_date": "",
       "tomorrow_date": "",
       "today": [
