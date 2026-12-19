@@ -1,5 +1,5 @@
 {
-  "generated_at": "19.12.2026 21:46",
+  "generated_at": "19.12.2026 22:01",
   "addresses": {
     "addr1": {
       "label": "Незалежності України, 6",
@@ -120,8 +120,8 @@
       "full_address": "с-ще Магдалинівка, вул. Осіння, 6/А",
       "not_in_shutdowns": true,
       "status_text": "",
-      "status_updated": "19.12.2026 21:15",
-      "schedule_updated": "19.12.2026 21:15",
+      "status_updated": "19.12.2026 22:01",
+      "schedule_updated": "19.12.2026 22:01",
       "today_date": "",
       "tomorrow_date": "",
       "today": [
